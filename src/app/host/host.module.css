@@ -1,0 +1,242 @@
+.login,
+.counter,
+.dialog {
+  color-scheme: light;
+  color: #191915;
+  background: #fff8e9;
+}
+
+.login,
+.counter {
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) clamp(14px, 4vw, 48px) max(48px, env(safe-area-inset-bottom));
+}
+
+.login {
+  display: grid;
+  place-items: center;
+  padding-block: max(40px, env(safe-area-inset-top)) max(40px, env(safe-area-inset-bottom));
+  background: #f4ead5;
+}
+
+.ticket {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 29rem);
+  padding: clamp(20px, 5vw, 38px) clamp(18px, 5vw, 38px) 18px;
+  background: #fff8e9;
+  border: 2px solid;
+  box-shadow: 5px 6px #191915;
+}
+
+.ticket::before {
+  content: "";
+  position: absolute;
+  width: 38%;
+  height: 16px;
+  top: -18px;
+  right: 8%;
+  border: 2px solid;
+  border-bottom: 0;
+  background: #ffd04c;
+}
+
+.barcode {
+  width: 86px;
+  height: 26px;
+  background: repeating-linear-gradient(90deg, #191915 0 3px, transparent 3px 5px, #191915 5px 6px, transparent 6px 8px, #191915 8px 10px, transparent 10px 11px, #191915 11px 15px, transparent 15px 18px);
+}
+
+.meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 0.6875rem/1.5 var(--font-mono, monospace);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.action,
+.primary,
+.link,
+.danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  gap: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.action,
+.primary,
+.danger {
+  padding: 0.75rem clamp(10px, 1.2vw, 18px);
+  border: 1px solid #191915;
+}
+
+.primary,
+.danger {
+  color: #fff8e9;
+  background: #191915;
+}
+
+.danger {
+  background: #9e2815;
+  border-color: #9e2815;
+}
+
+.ticket .primary {
+  min-height: 54px;
+  font-size: 1rem;
+}
+
+:is(.action, .primary, .link) svg {
+  font-size: 1.1rem;
+}
+
+@media (hover: hover) {
+  :is(.action, .primary):enabled:hover {
+    color: #191915;
+    background: #ffd04c;
+  }
+
+  .link:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}
+
+:is(.counter, .login) :focus-visible {
+  outline: 3px solid #a22b16;
+  outline-offset: 3px;
+}
+
+:is(.action, .primary, .link, .danger):is(:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.label {
+  display: block;
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.input {
+  display: block;
+  appearance: none;
+  min-width: 0;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 6px;
+  padding: 10px;
+  background: #fffdf6;
+  border: 1px solid;
+  border-radius: 0;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.ticket .input {
+  padding-right: 48px;
+}
+
+.input:disabled {
+  background: #eee7d8;
+  color: #58544a;
+  opacity: 1;
+}
+
+.error {
+  margin-block: 12px;
+  color: #9e2815;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.dialog {
+  width: min(39rem, 100% - 24px);
+  max-width: none;
+  max-height: calc(100dvh - 40px);
+  margin: auto;
+  padding: clamp(16px, 4vw, 32px);
+  border: 2px solid;
+  box-shadow: 5px 6px #191915;
+  overscroll-behavior: contain;
+}
+
+.dialog::backdrop {
+  background: rgb(25 25 21 / 66%);
+}
+
+.order {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 4%;
+}
+
+.share {
+  display: flex;
+  align-items: center;
+  gap: clamp(20px, 2vw, 32px);
+  padding: 22px;
+  border: 1px solid;
+  background: #f7ecd4;
+}
+
+.card {
+  width: 34%;
+  max-width: 188px;
+  box-shadow: 2px 3px 0 #191915;
+  transform: rotate(-2deg);
+}
+
+@media screen and (max-width: 940px) {
+  .order {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+}
+
+@media screen and (max-width: 560px) {
+  .share {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 18px 14px;
+  }
+
+  .card {
+    width: 160px;
+    margin-inline: auto;
+  }
+}
+
+@media print {
+  .counter,
+  .order,
+  .share {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: white;
+  }
+
+  .card {
+    width: 4in;
+    max-width: 100%;
+    height: auto;
+    margin-inline: auto;
+    box-shadow: none;
+    transform: none;
+    print-color-adjust: exact;
+  }
+}

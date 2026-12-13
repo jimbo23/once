@@ -1,521 +1,287 @@
-"use client";
+import { useEffect, useRef, useState } from "react";
+import { LuAperture, LuCameraOff, LuFilm, LuImagePlus, LuLock, LuPlay, LuRotateCw, LuSwitchCamera, LuX, LuZap, LuZapOff } from "react-icons/lu";
+import { cameraJpeg } from "@/lib/cameraJpeg";
+import type { EventConfig, Guest } from "@/lib/film";
+import type { Roll } from "@/lib/useRoll";
+import styles from "./Camera.module.css";
 
-import { useRef, useState, useCallback, useEffect } from "react";
-import { motion, AnimatePresence } from "motion/react";
+type Lens = {
+  track: MediaStreamTrack;
+  selfie: boolean;
+  flip: boolean;
+  needsPlay: boolean;
+  torch?: boolean;
+};
 
-type CameraMode = "ready" | "shooting" | "resting";
-
-export function Camera() {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [stream, setStream] = useState<MediaStream | null>(null);
-  const [photoCount, setPhotoCount] = useState(0);
-  const [totalCount, setTotalCount] = useState(0);
-  const [flashing, setFlashing] = useState(false);
-  const [lastCapture, setLastCapture] = useState<string | null>(null);
-  const [captures, setCaptures] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [mode, setMode] = useState<CameraMode>(() => {
-    if (typeof window !== "undefined" && localStorage.getItem("camera-opened")) {
-      return "shooting";
-    }
-    return "ready";
-  });
-  const [facingMode, setFacingMode] = useState<"environment" | "user">(
-    "environment"
-  );
-  const inactivityTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const sessionShotCount = useRef(0);
-
-  const resetInactivityTimer = useCallback(() => {
-    if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
-    inactivityTimer.current = setTimeout(() => {
-      if (sessionShotCount.current > 0) {
-        setMode("resting");
-      }
-    }, 20000);
-  }, []);
-
-  const startCamera = useCallback(
-    async (facing: "environment" | "user") => {
-      try {
-        if (stream) {
-          stream.getTracks().forEach((t) => t.stop());
-        }
-        const s = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: facing,
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
-          },
-          audio: false,
-        });
-        setStream(s);
-        if (videoRef.current) {
-          videoRef.current.srcObject = s;
-        }
-      } catch {
-        setError("Camera access denied. Please allow camera permissions.");
-      }
-    },
-    [stream]
-  );
+function useLens(paused: boolean) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [lens, setLens] = useState<Lens | string | null>(null);
+  const [facing, setFacing] = useState<"environment" | "user">("environment");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (mode === "ready") return;
-    startCamera(facingMode);
-    fetchCount();
-    resetInactivityTimer();
-    return () => {
-      stream?.getTracks().forEach((t) => t.stop());
-      if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const player = video.current;
+    if (!player || paused) return;
+    let generation = 0;
+    let stream: MediaStream | null = null;
+    let opening = false;
 
-  async function fetchCount() {
-    const res = await fetch("/api/photos/count");
-    if (res.ok) {
-      const data = await res.json();
-      setTotalCount(data.total);
-    }
-  }
-
-  function flipCamera() {
-    const next = facingMode === "environment" ? "user" : "environment";
-    setFacingMode(next);
-    startCamera(next);
-  }
-
-  function openCamera() {
-    localStorage.setItem("camera-opened", "true");
-    setMode("shooting");
-    startCamera(facingMode);
-    fetchCount();
-    resetInactivityTimer();
-  }
-
-  function goToResting() {
-    setMode("resting");
-    if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
-    stream?.getTracks().forEach((t) => t.stop());
-    setStream(null);
-  }
-
-  function wakeCamera() {
-    sessionShotCount.current = 0;
-    setMode("shooting");
-    startCamera(facingMode);
-    resetInactivityTimer();
-  }
-
-  async function capture() {
-    if (!videoRef.current || !canvasRef.current) return;
-
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    if (facingMode === "user") {
-      ctx.translate(canvas.width, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(video, 0, 0);
-    if (facingMode === "user") {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    function stop() {
+      generation++;
+      opening = false;
+      stream?.getTracks().forEach((track) => track.stop());
+      stream = null;
+      if (player) player.srcObject = null;
     }
 
-    applyFilmFilter(ctx, canvas.width, canvas.height);
-
-    setFlashing(true);
-    setTimeout(() => setFlashing(false), 600);
-
-    resetInactivityTimer();
-    sessionShotCount.current += 1;
-
-    canvas.toBlob(
-      async (blob) => {
-        if (!blob) return;
-        const url = URL.createObjectURL(blob);
-        setLastCapture(url);
-        setCaptures((prev) => [url, ...prev].slice(0, 12));
-        setPhotoCount((c) => c + 1);
-        setTotalCount((c) => c + 1);
-
-        const guestId = localStorage.getItem("guest-id") || "anonymous";
-        const guestName = localStorage.getItem("guest-name") || "Guest";
-
-        const formData = new FormData();
-        formData.append("photo", blob, `${guestId}-${Date.now()}.jpg`);
-        formData.append("guestId", guestId);
-        formData.append("guestName", guestName);
-
-        await fetch("/api/photos/upload", {
-          method: "POST",
-          body: formData,
+    async function start() {
+      if (!player || document.hidden || stream || opening) return;
+      opening = true;
+      const current = ++generation;
+      try {
+        // Exact facing prevents resolution preferences from winning over the selfie lens.
+        const video = { width: { ideal: 4032 }, height: { ideal: 3024 }, frameRate: { ideal: 24 } };
+        const media = await navigator.mediaDevices.getUserMedia({
+          video: { ...video, facingMode: { exact: facing } },
+        }).catch((error) => {
+          if (current !== generation || error.name !== "OverconstrainedError") throw error;
+          // A desktop webcam may not expose a facing direction.
+          return navigator.mediaDevices.getUserMedia({ video: { ...video, facingMode: { ideal: facing } } });
         });
-      },
-      "image/jpeg",
-      0.85
-    );
-  }
-
-  function applyFilmFilter(
-    ctx: CanvasRenderingContext2D,
-    w: number,
-    h: number
-  ) {
-    const imageData = ctx.getImageData(0, 0, w, h);
-    const data = imageData.data;
-
-    for (let i = 0; i < data.length; i += 4) {
-      let r = data[i];
-      let g = data[i + 1];
-      let b = data[i + 2];
-
-      r = Math.min(255, r * 1.08 + 8);
-      g = Math.min(255, g * 1.02 + 4);
-      b = Math.max(0, b * 0.9 - 5);
-
-      const avg = (r + g + b) / 3;
-      r = r * 0.85 + avg * 0.15;
-      g = g * 0.85 + avg * 0.15;
-      b = b * 0.85 + avg * 0.15;
-
-      r = r * 0.92 + 20;
-      g = g * 0.92 + 15;
-      b = b * 0.92 + 12;
-
-      const grain = (Math.random() - 0.5) * 18;
-      r += grain;
-      g += grain;
-      b += grain;
-
-      data[i] = Math.min(255, Math.max(0, r));
-      data[i + 1] = Math.min(255, Math.max(0, g));
-      data[i + 2] = Math.min(255, Math.max(0, b));
+        if (current !== generation) {
+          media.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        stream = media;
+        opening = false;
+        const [track] = media.getVideoTracks();
+        track.onended = () => {
+          if (current !== generation) return;
+          stop();
+          setLens("Camera disconnected. Try opening it again.");
+        };
+        player.muted = true;
+        player.srcObject = media;
+        let needsPlay = false;
+        try {
+          await player.play();
+        } catch (error) {
+          // Safari may grant camera access but require a tap to start playback.
+          if (!(error instanceof DOMException && error.name === "NotAllowedError")) throw error;
+          needsPlay = true;
+        }
+        if (current !== generation) return;
+        const settings = track.getSettings();
+        const capabilities = track.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+        const active = {
+          track, needsPlay, selfie: (settings.facingMode ?? facing) === "user", flip: false,
+          torch: capabilities?.torch ? !!settings.torch : undefined,
+        };
+        setLens(active);
+        const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+        if (current === generation && devices.filter(d => d.kind === "videoinput").length > 1) {
+          setLens((prev) => typeof prev === "object" && prev ? { ...prev, flip: true } : prev);
+        }
+      } catch (error) {
+        if (current !== generation) return;
+        stop();
+        setLens(error instanceof DOMException && error.name === "NotAllowedError"
+          ? "Allow camera access in your browser settings, then try again. Or add a photo from your device."
+          : "We couldn’t open your camera. Try again or add a photo from your device.");
+      }
     }
 
-    ctx.putImageData(imageData, 0, 0);
+    function pause() { stop(); setLens(null); }
+    function resume() { if (document.hidden) pause(); else void start(); }
+    function restore(event: PageTransitionEvent) { if (event.persisted) resume(); }
+    // A synchronous Strict Mode cleanup should not open a second camera.
+    queueMicrotask(() => { if (!generation) void start(); });
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pagehide", pause);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pagehide", pause);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, [facing, attempt, paused]);
 
-    const gradient = ctx.createRadialGradient(
-      w / 2,
-      h / 2,
-      w * 0.3,
-      w / 2,
-      h / 2,
-      w * 0.7
-    );
-    gradient.addColorStop(0, "rgba(0,0,0,0)");
-    gradient.addColorStop(1, "rgba(0,0,0,0.35)");
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, w, h);
+  const active = lens && typeof lens !== "string" ? lens : null;
+  return {
+    video, active, issue: typeof lens === "string" ? lens : null,
+    retry() { setLens(null); setAttempt(n => n + 1); },
+    flip() { setLens(null); setFacing(side => side === "user" ? "environment" : "user"); },
+    async play() {
+      if (!active || !video.current) return;
+      try {
+        await video.current.play();
+        setLens(prev => typeof prev === "object" && prev?.track === active.track ? { ...prev, needsPlay: false } : prev);
+      } catch {
+        if (active.track.readyState !== "live") return;
+        active.track.stop();
+        setLens("Your phone paused the camera. Turn off Low Power Mode and try again, or add a photo.");
+      }
+    },
+    async toggleTorch() {
+      if (active?.torch === undefined) return;
+      const torch = !active.torch;
+      await active.track.applyConstraints({ advanced: [{ torch } as MediaTrackConstraintSet] });
+      setLens(prev => typeof prev === "object" && prev?.track === active.track ? { ...prev, torch } : prev);
+    },
+  };
+}
 
-    const leak = ctx.createRadialGradient(0, 0, 0, 0, 0, w * 0.5);
-    leak.addColorStop(0, "rgba(255, 140, 50, 0.08)");
-    leak.addColorStop(1, "rgba(255, 140, 50, 0)");
-    ctx.fillStyle = leak;
-    ctx.fillRect(0, 0, w, h);
+type CameraProps = {
+  event: EventConfig;
+  onClose: () => void;
+} & ({
+  guest: Guest;
+  roll: Roll;
+} | {
+  onTest: (file: File) => void;
+});
+
+export function Camera(props: CameraProps) {
+  const { event, onClose } = props;
+  const practice = "onTest" in props;
+  const roll = practice ? null : props.roll;
+  const left = roll ? Math.max(0, event.shots - roll.used) : null;
+  const full = left === 0;
+  const paused = full || !!roll?.unknownGuest;
+  const { video, active, issue, flip, retry, play, toggleTorch } = useLens(paused);
+  const nextShutter = useRef(0);
+  const picker = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const disabled = busy || paused || (roll !== null && !roll.ready);
+
+  async function capture(source: HTMLVideoElement | File | null) {
+    if (disabled || !source) return;
+    if (source instanceof HTMLVideoElement) {
+      const now = performance.now();
+      if (now < nextShutter.current || active?.needsPlay) return;
+      nextShutter.current = now + 400;
+    }
+    const capturedAt = new Date().toISOString();
+    setProblem(null);
+    setBusy(true);
+    try {
+      const photo = await cameraJpeg(source);
+      if (practice) {
+        active?.track.stop();
+        props.onTest(new File([photo], "Once-test.jpg", { type: photo.type }));
+        return;
+      }
+      try {
+        await props.roll.save(photo, capturedAt);
+      } catch (error) {
+        setProblem(error instanceof Error ? error.message : "Photo not saved. Check your storage.");
+      }
+    } catch {
+      setProblem(source instanceof File ? "Can’t read this photo. Choose another image." : "No photo taken. Try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
-  const MAX_PHOTOS = 20;
-  const guestName = typeof window !== "undefined"
-    ? localStorage.getItem("guest-name") || "Guest"
-    : "Guest";
-
-  if (error) {
-    return (
-      <div className="min-h-dvh flex items-center justify-center px-6">
-        <div className="text-center">
-          <p className="text-film-red text-lg mb-4">{error}</p>
-          <button
-            onClick={() => startCamera(facingMode)}
-            className="px-6 py-3 bg-film-amber text-film-black rounded-xl font-medium"
-          >
-            Try again
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const notice = problem || roll?.error;
+  const status = busy ? (practice ? "Preparing photo…" : "Saving photo…") : notice ||
+    (!roll ? "Private · Not uploaded" : roll.pending ? `${roll.pending} on device · Uploading…`
+      : !roll.ready ? "Loading roll…" : roll.used ? "All photos uploaded" : "Roll ready");
+  const choose = () => picker.current?.click();
+  const torch = active?.torch;
 
   return (
-    <div className="fixed inset-0 bg-film-black flex flex-col">
-      <AnimatePresence mode="wait">
-        {mode === "ready" && (
-          <motion.div
-            key="ready"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="flex flex-col flex-1 items-center justify-center px-6 relative"
-          >
-            <div className="absolute inset-0 bg-gradient-to-b from-film-dark to-film-black" />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-              className="relative z-10 text-center"
-            >
-              <p className="text-film-cream/60 text-lg mb-3">
-                Hey {guestName}
-              </p>
-              <h2 className="font-display text-4xl text-film-cream mb-4">
-                Your camera is ready
-              </h2>
-              <p className="text-film-cream/40 text-sm mb-8 max-w-[260px] mx-auto leading-relaxed">
-                You have {MAX_PHOTOS} shots for the night. Make them count.
-              </p>
-              <motion.button
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.3 }}
-                onClick={openCamera}
-                className="px-8 py-4 bg-film-amber text-film-black font-semibold rounded-xl text-lg active:scale-[0.98] transition-transform"
-              >
-                Open camera
-              </motion.button>
-            </motion.div>
-          </motion.div>
-        )}
+    <div className={styles.stage}>
+      <section className={styles.camera} aria-label={`${event.name} camera`}>
+        <header className={styles.top}>
+          <button type="button" className={styles.round} onClick={onClose} aria-label="Close camera" disabled={busy}>
+            <LuX size={24} />
+          </button>
+          <div className="min-w-0 text-center">
+            <h1 className="font-display truncate text-[clamp(1.45rem,4.2dvh,2.1rem)] leading-tight">{practice ? "Test camera" : event.name}</h1>
+            <p className="font-mono truncate text-[11px] tracking-[.12em] uppercase text-[#cec8b9]">{practice ? event.name : `${props.guest.name}’s roll`}</p>
+          </div>
+          {roll ? (
+            <div className={`${styles.counter} font-mono`} role="status" aria-label="Shots remaining">
+              <span>{roll.ready || roll.used ? String(left).padStart(2, "0") : "–"}</span>
+              <span className="sr-only"> shots </span>LEFT
+            </div>
+          ) : <LuLock size={23} aria-hidden className="justify-self-center text-[#ffd04c]" />}
+        </header>
 
-        {mode === "shooting" && (
-          <motion.div
-            key="shooting"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="flex flex-col flex-1"
-          >
-            {/* Viewfinder */}
-            <div className="flex-1 relative overflow-hidden">
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                className={`w-full h-full object-cover ${facingMode === "user" ? "scale-x-[-1]" : ""}`}
-              />
-              <canvas ref={canvasRef} className="hidden" />
-
-              <div className="absolute inset-0 pointer-events-none border-[3px] border-film-cream/10 rounded-sm" />
-
-              {/* Flash */}
-              <AnimatePresence>
-                {flashing && (
-                  <motion.div
-                    initial={{ opacity: 1 }}
-                    animate={{ opacity: 0 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.6 }}
-                    className="absolute inset-0 bg-film-flash z-50"
-                  />
-                )}
-              </AnimatePresence>
-
-              {/* Last capture thumbnail */}
-              <AnimatePresence>
-                {lastCapture && (
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.5, y: 20 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.8 }}
-                    transition={{ type: "spring", damping: 20 }}
-                    className="absolute bottom-4 left-4 w-16 h-16 rounded-lg overflow-hidden film-frame"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={lastCapture}
-                      alt="Last shot"
-                      className="w-full h-full object-cover"
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              {/* Top bar: name + shot counter */}
-              <div className="absolute top-4 left-4 right-4 flex items-center justify-between">
-                {/* Flip camera */}
-                <button
-                  onClick={flipCamera}
-                  className="w-10 h-10 bg-film-black/70 backdrop-blur-sm rounded-full border border-film-brown/30 flex items-center justify-center"
-                  aria-label="Flip camera"
-                >
-                  <svg
-                    className="w-5 h-5 text-film-cream"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={1.5}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"
-                    />
-                  </svg>
-                </button>
-
-                {/* Shots remaining */}
-                <div className="bg-film-black/70 backdrop-blur-sm rounded-full px-3 py-1.5 border border-film-brown/30">
-                  <span className="font-mono text-xs text-film-amber">
-                    {photoCount}
-                  </span>
-                  <span className="font-mono text-xs text-film-cream/40">
-                    /{MAX_PHOTOS}
-                  </span>
-                </div>
+        <div className={styles.finder}>
+          <video ref={video} autoPlay muted playsInline aria-label="Viewfinder"
+            className={`absolute inset-0 size-full object-contain ${active?.selfie ? "-scale-x-100" : ""}`} />
+          {(paused || !active) && (
+            <div className={styles.message} role="status">
+              {roll?.unknownGuest ? <div>
+                <LuCameraOff />
+                <h2 className="font-display">Rejoin the event</h2>
+                <p>Close the camera to return to the guest page.</p>
+              </div> : <div>
+                {full ? <LuFilm /> : issue ? <LuCameraOff /> : <LuAperture />}
+                <h2 className="font-display">{full ? "Roll full" : issue ? "Camera is off" : "Opening camera…"}</h2>
+                <p>{full ? "You’ve used every shot. See you at the reveal!" : issue || "Allow camera access when prompted, or add a photo from your device."}</p>
+              </div>}
+            </div>
+          )}
+          {!paused && active?.needsPlay && (
+            <div className={styles.message}>
+              <div>
+                <button type="button" className={styles.primary} onClick={play}><LuPlay size={18} /> Start viewfinder</button>
+                <p>Low Power Mode can pause video. Tap to start the camera.</p>
               </div>
-
-              {/* Done button */}
-              {photoCount > 0 && (
-                <motion.button
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.5 }}
-                  onClick={goToResting}
-                  className="absolute bottom-4 right-4 bg-film-black/70 backdrop-blur-sm rounded-full px-4 py-2 border border-film-brown/30"
-                >
-                  <span className="text-film-cream/70 text-xs font-medium">
-                    Done
-                  </span>
-                </motion.button>
-              )}
             </div>
+          )}
+          <div aria-hidden className={styles.marks} />
+          {busy && <div aria-hidden className={styles.curtain} />}
+        </div>
 
-            {/* Shutter */}
-            <div className="bg-film-dark border-t border-film-brown/30 px-6 py-5 flex items-center justify-center relative">
-              {photoCount >= MAX_PHOTOS ? (
-                <div className="text-center">
-                  <p className="text-film-amber text-sm font-medium mb-2">
-                    Roll full
-                  </p>
-                  <p className="text-film-cream/40 text-xs">
-                    You&apos;ve used all {MAX_PHOTOS} shots
-                  </p>
-                </div>
-              ) : (
-                <motion.button
-                  onClick={capture}
-                  whileTap={{ scale: 0.9 }}
-                  className="w-20 h-20 rounded-full bg-film-cream border-4 border-film-amber/80 relative flex items-center justify-center active:bg-film-gold transition-colors"
-                  aria-label="Take photo"
-                >
-                  <div className="w-14 h-14 rounded-full border-2 border-film-brown/40" />
-                </motion.button>
-              )}
-            </div>
+        <div className={styles.strip}>
+          <p role="status" className={styles.status} data-alert={!!notice}>{status}</p>
+          {notice && !busy && !roll?.unknownGuest && (
+            <button type="button" className={styles.retry} onClick={() => {
+              setProblem(null);
+              if (roll?.error) roll.retry();
+            }}>{problem ? "Dismiss" : "Retry"}</button>
+          )}
+          {!paused && torch !== undefined && (
+            <button type="button" aria-pressed={torch} aria-label="Camera light" className={styles.torch}
+              onClick={() => toggleTorch().catch(() => setProblem("Can’t switch the light. Try reopening the camera."))}>
+              {torch ? <LuZap size={19} /> : <LuZapOff size={19} />} Light
+            </button>
+          )}
+        </div>
 
-            {/* Guest name */}
-            <div className="bg-film-dark px-6 pb-4 text-center">
-              <span className="font-mono text-[11px] text-film-cream/40">
-                {guestName}&apos;s roll
-              </span>
-            </div>
-          </motion.div>
-        )}
-
-        {mode === "resting" && (
-          <motion.div
-            key="resting"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.4 }}
-            className="flex flex-col flex-1 items-center justify-center px-6 relative"
-          >
-            <div className="absolute inset-0 bg-gradient-to-b from-film-dark to-film-black" />
-
-            <div className="relative z-10 text-center max-w-sm w-full">
-              {/* Shot summary */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1, duration: 0.5 }}
-              >
-                <p className="text-film-cream/50 text-sm mb-1">{guestName}</p>
-                <div className="font-mono text-5xl text-film-amber mb-2">
-                  {photoCount}/{MAX_PHOTOS}
-                </div>
-                <p className="text-film-cream/50 text-sm">
-                  {photoCount === 1 ? "shot" : "shots"} taken
-                </p>
-              </motion.div>
-
-              {/* Film strip of captures */}
-              {captures.length > 0 && (
-                <motion.div
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.2, duration: 0.5 }}
-                  className="mt-8 mb-10"
-                >
-                  <div className="flex gap-2 justify-center overflow-hidden">
-                    {captures.slice(0, 5).map((src, i) => (
-                      <motion.div
-                        key={i}
-                        initial={{ opacity: 0, scale: 0.8 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        transition={{ delay: 0.3 + i * 0.05 }}
-                        className="w-14 h-14 rounded-md overflow-hidden border border-film-brown/30 flex-shrink-0"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={src}
-                          alt={`Shot ${i + 1}`}
-                          className="w-full h-full object-cover"
-                        />
-                      </motion.div>
-                    ))}
-                  </div>
-                </motion.div>
-              )}
-
-              {/* Shoot more or roll full */}
-              {photoCount >= MAX_PHOTOS ? (
-                <motion.div
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.4, duration: 0.5 }}
-                  className="bg-film-amber/10 border border-film-amber/30 rounded-xl px-5 py-4"
-                >
-                  <p className="text-film-amber text-sm font-medium">
-                    Your roll is full
-                  </p>
-                  <p className="text-film-cream/40 text-xs mt-1">
-                    All {MAX_PHOTOS} shots used. Nice work.
-                  </p>
-                </motion.div>
-              ) : (
-                <motion.button
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.4, duration: 0.5 }}
-                  onClick={wakeCamera}
-                  className="w-full py-4 bg-film-amber text-film-black font-semibold rounded-xl text-lg active:scale-[0.98] transition-transform"
-                >
-                  Shoot more
-                </motion.button>
-              )}
-
-              <motion.p
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: 0.6 }}
-                className="text-film-cream/30 text-xs mt-4"
-              >
-                Photos develop Jan 3 at 10am
-              </motion.p>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        <input hidden type="file" accept="image/*" ref={picker} onChange={e => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
+          if (file) void capture(file);
+        }} />
+        <div className={styles.controls}>
+          {paused ? (
+            <button type="button" className={styles.primary} onClick={onClose}>{roll?.unknownGuest ? "Close camera" : "Done"}</button>
+          ) : issue ? (
+            <>
+              <button type="button" className={styles.primary} disabled={disabled} onClick={choose}><LuImagePlus size={21} /> Add photo</button>
+              <button type="button" className={styles.again} onClick={retry}><LuRotateCw size={18} /> Try again</button>
+            </>
+          ) : (
+            <>
+              <button type="button" className={styles.control} disabled={disabled} onClick={choose}>
+                <LuImagePlus size={27} /> Add photo
+              </button>
+              <button type="button" aria-label="Take photo" className={styles.shutter} disabled={disabled || !active || active.needsPlay}
+                onClick={() => capture(video.current)} />
+              <button type="button" className={styles.control} disabled={busy || !active?.flip} onClick={flip} aria-label="Flip camera">
+                <LuSwitchCamera size={29} /> Flip
+              </button>
+            </>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

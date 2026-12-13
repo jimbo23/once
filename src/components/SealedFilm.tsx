@@ -1,199 +1,163 @@
-"use client";
+import { useState, type SubmitEvent } from "react";
+import Image from "next/image";
+import { FiArrowRight, FiCamera, FiCheck, FiHelpCircle, FiImage, FiLock, FiUser } from "react-icons/fi";
+import { formatEventTime, LOOKS, type EventConfig, type FilmState, type Guest } from "@/lib/film";
+import { DevelopingFilm, Reminder } from "./DevelopingFilm";
+import { Sheet } from "./Sheet";
+import { Wordmark } from "./Wordmark";
+import styles from "./Invitation.module.css";
 
-import { useCountdown } from "@/lib/hooks";
-import { FILM_CONFIG } from "@/lib/film";
-import { motion } from "motion/react";
-import { useState } from "react";
+type InvitationProps = {
+  event: EventConfig;
+  phase: Exclude<FilmState, "revealed">;
+  now: number;
+  guest: Guest | null;
+  used: number;
+  onJoin: (guest: Guest) => void;
+  onOpen: () => void;
+  onPreview: () => void;
+};
 
-export function SealedFilm({ onJoined }: { onJoined: () => void }) {
-  const countdown = useCountdown(FILM_CONFIG.revealDate);
-  const [name, setName] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleJoin(e: React.FormEvent) {
-    e.preventDefault();
-    if (!name.trim() || loading) return;
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const res = await fetch("/api/join", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim() }),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        localStorage.setItem("guest-id", data.id);
-        localStorage.setItem("guest-name", name.trim());
-        onJoined();
-      } else {
-        setError("Couldn't join. Try again.");
-      }
-    } catch {
-      setError("No connection. Check your signal.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
+function Countdown({ target, now, reveal }: { target: string; now: number; reveal: boolean }) {
+  const remaining = Math.max(0, Math.ceil((Date.parse(target) - now) / 1000));
+  const values = [Math.floor(remaining / 86400), Math.floor(remaining / 3600) % 24, Math.floor(remaining / 60) % 60, remaining % 60];
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center px-6 relative overflow-hidden">
-      {/* Ambient light leak — top right warm flare */}
-      <div
-        className="absolute -top-20 -right-20 w-80 h-80 rounded-full opacity-20 blur-3xl"
-        style={{ background: "oklch(0.6 0.2 40)" }}
-      />
-      {/* Bottom left cooler flare */}
-      <div
-        className="absolute -bottom-32 -left-32 w-96 h-96 rounded-full opacity-10 blur-3xl"
-        style={{ background: "oklch(0.5 0.12 55)" }}
-      />
-
-      <motion.div
-        initial={{ opacity: 0, y: 30 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }}
-        className="text-center max-w-sm w-full relative z-10"
-      >
-        {/* Film canister */}
-        <motion.div
-          className="mb-10 relative inline-block"
-          animate={{ rotate: [0, 2, -2, 0] }}
-          transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-        >
-          <div className="w-36 h-36 rounded-full bg-film-dark border-[5px] border-film-brown relative overflow-hidden shadow-[0_0_60px_oklch(0.75_0.14_70_/_0.15)]">
-            <div className="absolute inset-5 rounded-full bg-film-black border-2 border-film-brown/80" />
-            <div className="absolute inset-10 rounded-full bg-film-dark border border-film-brown/40" />
-            <div className="absolute inset-[52px] rounded-full bg-film-amber/20" />
-            <motion.div
-              className="absolute inset-0 rounded-full"
-              style={{
-                background:
-                  "conic-gradient(from 0deg, transparent 0%, oklch(0.75 0.14 70 / 0.2) 15%, transparent 30%, transparent 50%, oklch(0.55 0.18 25 / 0.1) 65%, transparent 80%)",
-              }}
-              animate={{ rotate: 360 }}
-              transition={{ duration: 10, repeat: Infinity, ease: "linear" }}
-            />
+    <div className={styles.clock}>
+      <div className={styles.divider}>{reveal ? "Album opens in" : "Camera opens in"}</div>
+      <div role="timer" className={styles.numbers}>
+        {values.map((n, i) => (
+          <div key={i}>
+            <strong>{String(n).padStart(2, "0")}</strong>
+            <span>{["Days", "Hours", "Min", "Sec"][i]}</span>
           </div>
-        </motion.div>
-
-        {/* Title */}
-        <motion.h1
-          className="font-display text-7xl md:text-8xl text-film-cream mb-2"
-          style={{ textShadow: "0 0 60px oklch(0.75 0.14 70 / 0.3)" }}
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: 0.2, duration: 0.8 }}
-        >
-          Once
-        </motion.h1>
-        <motion.p
-          className="font-mono text-[11px] uppercase tracking-[0.35em] text-film-amber/80 mb-2"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.5 }}
-        >
-          A film for one night
-        </motion.p>
-
-        {/* Added personal text */}
-        <motion.p
-          className="text-film-cream/50 text-sm mb-10 font-light"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.6 }}
-        >
-          kiefer and caryin
-        </motion.p>
-
-        {/* Countdown to reveal */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          className="bg-film-black/70 rounded-2xl border border-film-brown/40 p-5 mb-10 relative overflow-hidden"
-        >
-          <div
-            className="absolute inset-0 opacity-[0.03]"
-            style={{
-              backgroundImage:
-                "repeating-linear-gradient(0deg, transparent, transparent 3px, oklch(0.92 0.04 85 / 0.5) 3px, transparent 4px)",
-            }}
-          />
-          <p className="text-film-cream/50 text-xs mb-3 font-light tracking-wide uppercase relative">
-            Photos reveal in
-          </p>
-          <div className="grid grid-cols-4 gap-1 relative">
-            {[
-              { value: countdown.days, label: "days" },
-              { value: countdown.hours, label: "hrs" },
-              { value: countdown.minutes, label: "min" },
-              { value: countdown.seconds, label: "sec" },
-            ].map((unit, i) => (
-              <motion.div
-                key={unit.label}
-                className="text-center"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.5 + i * 0.08 }}
-              >
-                <div className="font-mono text-4xl md:text-5xl text-film-gold pulse-warm tabular-nums leading-none">
-                  {String(unit.value).padStart(2, "0")}
-                </div>
-                <div className="text-[9px] uppercase tracking-[0.2em] text-film-cream/30 mt-2">
-                  {unit.label}
-                </div>
-              </motion.div>
-            ))}
-          </div>
-        </motion.div>
-
-        {/* Join form */}
-        <motion.form
-          onSubmit={handleJoin}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.7 }}
-          className="space-y-3"
-        >
-          <p className="text-film-cream/50 text-sm mb-4 font-light">
-            Enter your name to start shooting
-          </p>
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Your first name"
-            className="w-full px-5 py-3.5 bg-film-dark/80 border border-film-brown/50 rounded-xl text-film-cream placeholder:text-film-cream/25 focus:outline-none focus:border-film-amber/70 focus:shadow-[0_0_20px_oklch(0.75_0.14_70_/_0.1)] transition-all text-center text-lg"
-            autoFocus
-            disabled={loading}
-          />
-          <button
-            type="submit"
-            disabled={!name.trim() || loading}
-            className="w-full py-3.5 bg-film-amber text-film-black font-semibold rounded-xl transition-all hover:bg-film-gold hover:shadow-[0_0_30px_oklch(0.82_0.12_80_/_0.3)] disabled:opacity-20 disabled:cursor-not-allowed active:scale-[0.98]"
-          >
-            {loading ? "Joining..." : "Start shooting"}
-          </button>
-          {error && (
-            <p className="text-red-400/80 text-sm mt-2">{error}</p>
-          )}
-        </motion.form>
-      </motion.div>
-
-      {/* Film perforations — bottom */}
-      <div className="fixed bottom-0 left-0 right-0 h-7 bg-film-dark/90 border-t border-film-brown/25 flex items-center justify-center gap-2.5 overflow-hidden">
-        {Array.from({ length: 24 }).map((_, i) => (
-          <div
-            key={i}
-            className="w-3.5 h-2.5 rounded-[1.5px] bg-film-black border border-film-brown/20 flex-shrink-0"
-          />
         ))}
       </div>
+    </div>
+  );
+}
+
+function JoinForm({ live, onJoin }: { live: boolean; onJoin: InvitationProps["onJoin"] }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function join(e: SubmitEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const name = String(new FormData(e.currentTarget).get("name")).trim();
+    if (!name) return setError("Enter your first name to join.");
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/join", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+      });
+      const data = await response.json();
+      if (response.ok) onJoin(data);
+      else setError(data.error || "Couldn’t join the roll. Try again.");
+    } catch {
+      setError("Couldn’t connect. Check your signal and try again.");
+    } finally { setBusy(false); }
+  }
+  return (
+    <form onSubmit={join} className={styles.form}>
+      <label className={styles.name}>
+        <span className="sr-only">Your first name</span>
+        <FiUser aria-hidden />
+        <input type="text" name="name" maxLength={40} placeholder="Your first name" autoComplete="given-name"
+          autoCapitalize="words" enterKeyHint="go" required readOnly={busy} aria-invalid={!!error} onChange={() => setError("")} />
+      </label>
+      {error && <p className="text-sm font-medium text-[#a0230e]" role="alert">{error}</p>}
+      <button type="submit" className={styles.primary} disabled={busy}>
+        {busy ? "Joining…" : live ? "Open camera" : "Join the roll"}
+        {live ? <FiCamera aria-hidden /> : <FiArrowRight aria-hidden />}
+      </button>
+    </form>
+  );
+}
+
+function Guide({ event, onClose }: { event: EventConfig; onClose: () => void }) {
+  const steps = [
+    ["Claim your roll", "Enter your first name so people know which photos you took. No account or app needed."],
+    ["Point and shoot", `Take up to ${event.shots} ${event.shots === 1 ? "photo" : "photos"} between ${formatEventTime(event.startsAt, event)} and ${formatEventTime(event.endsAt, event)}. You can also add photos from this device.`],
+    ["Keep your shots safe", "If the signal drops, your photos wait on this device. Reopen this page in the same browser before the reveal to finish uploading."],
+    ["Come back for the reveal", `Everyone with this link can see and download the album from ${formatEventTime(event.revealsAt, event)}.`],
+  ];
+  return (
+    <Sheet title="How it works" onClose={onClose} className="w-[30rem]">
+      <ol className="divide-y divide-dashed divide-black/25 px-5 sm:px-7">
+        {steps.map(([title, copy], i) => (
+          <li key={title} className="flex gap-4 py-5">
+            <span className="mt-0.5 font-mono text-sm text-[#a23019]">0{i + 1}</span>
+            <div><h3 className="font-bold">{title}</h3><p className="mt-1 text-[.9375rem] leading-relaxed text-[#575248]">{copy}</p></div>
+          </li>
+        ))}
+      </ol>
+    </Sheet>
+  );
+}
+
+export function SealedFilm({ event, phase, now, guest, used, onJoin, onOpen, onPreview }: InvitationProps) {
+  const [guide, setGuide] = useState(false);
+  const live = phase === "live";
+  const developing = phase === "developing";
+  const full = used >= event.shots;
+  const date = new Date(event.startsAt).toLocaleDateString("en-GB", {
+    timeZone: event.timeZone, day: "2-digit", month: "short", year: "numeric",
+  });
+  return (
+    <div className={styles.invitation}>
+      <header className={styles.header}>
+        <Wordmark />
+        <button onClick={() => setGuide(true)} aria-haspopup="dialog"><FiHelpCircle />How it works</button>
+      </header>
+      <section className={styles.poster} aria-label="Your disposable camera">
+        <div className={styles.scene}>
+          <div className={styles.camera}>
+            <picture>
+              <source media="(max-width: 53rem), (max-height: 32rem)" srcSet="/camera-phone.webp" />
+              <Image loading="eager" fetchPriority="high" unoptimized src="/camera.webp" alt="" width={1680} height={980} draggable={false} />
+            </picture>
+            <svg viewBox="0 0 128 108" aria-hidden className={styles.rays}>
+              <path d="M14 87Q10 65 17 23L24 2L31 9L20 86ZM37 90Q51 54 81 22L93 13L95 23L43 94ZM57 101Q87 75 119 69L127 78L62 107Z" fill="currentColor" />
+            </svg>
+          </div>
+        </div>
+        <div className={styles.stock} aria-hidden>
+          <span>{LOOKS[event.look].name} <b>✦</b> {event.shots} EXP.</span><span className={styles.barcode} />
+        </div>
+      </section>
+      <section className={styles.paper}>
+        <div className={styles.content}>
+          <time className={styles.date} dateTime={event.startsAt}>{date}</time>
+          <h1 className={event.name.length > 22 ? styles.longTitle : undefined}>
+            {event.name.split(/(&)/).map((part, i) => part === "&" ? <em key={i}>&amp;</em> : part)}
+          </h1>
+          <p className={styles.intro}>{developing ? "The film is in the darkroom." : guest ? (
+            live ? `${guest.name}, ${full ? "your roll is full." : `you have ${event.shots - used} ${event.shots - used === 1 ? "shot" : "shots"} left.`}` : `You’re on the roll, ${guest.name}.`
+          ) : <>Your disposable camera. <span>{event.shots} {event.shots === 1 ? "shot" : "shots"}, one shared album.</span></>}</p>
+          {live ? (
+            <div className={styles.live}><span />Camera live until {formatEventTime(event.endsAt, event)}</div>
+          ) : <Countdown now={now} target={developing ? event.revealsAt : event.startsAt} reveal={developing} />}
+          {developing ? <DevelopingFilm event={event} /> : !guest ? (
+            <JoinForm onJoin={onJoin} live={live} />
+          ) : live && !full ? (
+            <button className={styles.primary} onClick={onOpen}><FiCamera /> Open camera</button>
+          ) : (
+            <div className={styles.joined}>
+              <p><FiCheck />{full ? "Every frame is taken." : `Opens ${formatEventTime(event.startsAt, event)}.`}</p>
+              <Reminder event={event} reveal={full} />
+            </div>
+          )}
+          {!developing && <p className={styles.note}><FiLock aria-hidden />Album opens {formatEventTime(event.revealsAt, event)}</p>}
+          <div className={styles.samples}>
+            {phase === "sealed" && <button className={styles.preview} onClick={onOpen}>
+              <FiCamera aria-hidden /> Try camera
+            </button>}
+            <button className={styles.preview} onClick={onPreview} aria-haspopup="dialog">
+              <FiImage aria-hidden /> Preview film
+            </button>
+          </div>
+        </div>
+      </section>
+      {guide && <Guide event={event} onClose={() => setGuide(false)} />}
     </div>
   );
 }

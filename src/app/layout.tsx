@@ -3,35 +3,35 @@ import { Instrument_Serif, DM_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
 const instrumentSerif = Instrument_Serif({
-  variable: "--font-display",
+  variable: "--type-display",
   subsets: ["latin"],
   weight: "400",
+  style: ["normal", "italic"],
 });
 
 const dmSans = DM_Sans({
-  variable: "--font-body",
+  variable: "--type-body",
   subsets: ["latin"],
-  weight: ["300", "400", "500", "700"],
+  weight: "variable",
 });
 
 const jetBrainsMono = JetBrains_Mono({
-  variable: "--font-mono",
+  variable: "--type-mono",
   subsets: ["latin"],
   weight: ["400"],
 });
 
 export const metadata: Metadata = {
-  title: "Once — A Film for One Night",
-  description:
-    "A digital disposable camera for our wedding. Capture the night. Develop the memories.",
+  title: "Once — Your disposable camera",
+  description: "One pocket camera for every guest. Take your photos, then open the album together.",
+  robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
-  themeColor: "#1f1a15",
+  viewportFit: "cover",
+  themeColor: "#fff8e9",
 };
 
 export default function RootLayout({
@@ -44,11 +44,7 @@ export default function RootLayout({
       lang="en"
       className={`${instrumentSerif.variable} ${dmSans.variable} ${jetBrainsMono.variable}`}
     >
-      <body className="min-h-dvh flex flex-col relative">
-        <div className="film-grain" aria-hidden="true" />
-        <div className="light-leak" aria-hidden="true" />
-        <main className="flex-1 relative z-10">{children}</main>
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
